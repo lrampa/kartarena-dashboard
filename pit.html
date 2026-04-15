@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#000000">
+<title>Kart Pit Dashboard</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, system-ui, sans-serif; background: #111; color: #eee; font-size: 14px; }
+
+  /* Setup */
+  #setup { max-width: 500px; margin: 40px auto; padding: 20px; }
+  #setup h1 { text-align: center; margin-bottom: 20px; }
+  .form-group { margin-bottom: 12px; }
+  .form-group label { display: block; color: #aaa; margin-bottom: 4px; font-size: 0.85em; }
+  .form-group input, .form-group select {
+    width: 100%; padding: 10px; font-size: 1em;
+    background: #222; color: #fff; border: 1px solid #444; border-radius: 6px;
+  }
+  .btn { padding: 12px 20px; font-size: 1em; font-weight: 700; border: none; border-radius: 6px; cursor: pointer; margin: 4px; }
+  .btn-green { background: #2a2; color: #fff; }
+  .btn-red { background: #a22; color: #fff; }
+  .btn-blue { background: #26a; color: #fff; }
+  .btn-gray { background: #444; color: #ccc; }
+  .btn-sm { padding: 6px 12px; font-size: 0.85em; }
+  .session-list { margin: 12px 0; }
+  .session-item { display: flex; justify-content: space-between; align-items: center; padding: 8px; background: #1a1a1a; border-radius: 6px; margin: 4px 0; }
+
+  /* Dashboard */
+  #dashboard { display: none; padding: 12px; max-width: 900px; margin: 0 auto; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+  .card { background: #1a1a1a; border-radius: 8px; padding: 12px; }
+  .card h3 { color: #888; font-size: 0.8em; text-transform: uppercase; margin-bottom: 8px; }
+  .big-num { font-size: 2em; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .stat-row { display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px solid #222; }
+  .stat-label { color: #888; }
+
+  /* Timer */
+  .timer { text-align: center; font-size: 1.5em; font-variant-numeric: tabular-nums; padding: 8px; color: #fa0; }
+
+  /* Recommendation */
+  .rec { text-align: center; padding: 12px; border-radius: 8px; font-size: 1.2em; font-weight: 700; }
+  .rec.joker { background: #0a3; color: #fff; }
+  .rec.normal { background: #333; color: #888; }
+
+  /* Override buttons */
+  .override-bar { display: flex; justify-content: center; gap: 8px; margin: 12px 0; }
+  .override-bar .btn.active { outline: 2px solid #fff; }
+
+  /* Lap history */
+  .lap-table { width: 100%; border-collapse: collapse; font-size: 0.85em; font-variant-numeric: tabular-nums; }
+  .lap-table th { text-align: left; color: #666; padding: 4px 8px; border-bottom: 1px solid #333; }
+  .lap-table td { padding: 4px 8px; border-bottom: 1px solid #1a1a1a; cursor: pointer; }
+  .lap-table .type-normal { color: #eee; }
+  .lap-table .type-joker { color: #0f0; }
+  .lap-table .type-swap { color: #fa0; }
+  .lap-table .type-double { color: #f44; }
+  .lap-table .type-first { color: #888; }
+
+  .status-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; margin-right: 4px; }
+  .status-dot.connected { background: #0f0; }
+  .status-dot.disconnected { background: #f00; }
+  .status-dot.connecting { background: #fa0; }
+
+  @media (max-width: 600px) { .grid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+
+<div id="setup">
+  <h1>🏁 Pit Dashboard</h1>
+
+  <div id="sessionMgmt">
+    <div class="form-group">
+      <label>Sessions</label>
+      <div id="sessionList" class="session-list"><em>Loading...</em></div>
+    </div>
+    <div class="form-group" style="display:flex;gap:8px;">
+      <input id="newSessionName" placeholder="New session name">
+      <button class="btn btn-green btn-sm" id="btnNewSession">Create</button>
+    </div>
+  </div>
+
+  <div id="raceSetup" style="display:none;">
+    <div class="form-group">
+      <label>Session: <span id="activeSessionName"></span></label>
+    </div>
+    <div class="form-group">
+      <label>Race</label>
+      <select id="raceSelect">
+        <option value="1">Race 1 (Standard)</option>
+        <option value="2">Race 2 (Counter)</option>
+        <option value="3">Race 3 (Standard)</option>
+      </select>
+    </div>
+    <div class="form-group">
+      <label>Kart number</label>
+      <input id="kartNumber" type="number" placeholder="e.g. 45" inputmode="numeric">
+    </div>
+    <button class="btn btn-green" id="btnConnect">Connect</button>
+    <button class="btn btn-gray btn-sm" id="btnBackSession">← Sessions</button>
+  </div>
+</div>
+
+<div id="dashboard">
+  <!-- Timer -->
+  <div class="timer"><span id="raceTimer">--:-- / --:--</span></div>
+
+  <!-- Status bar -->
+  <div style="display:flex;justify-content:space-between;align-items:center;padding:4px 0;margin-bottom:8px;">
+    <span><span class="status-dot connecting" id="kcDot"></span>KC <span class="status-dot connecting" id="apiDot"></span>API</span>
+    <span id="kartInfo" style="font-weight:700;">K-</span>
+    <span>Race <span id="raceNum">-</span></span>
+  </div>
+
+  <!-- Live data -->
+  <div class="grid">
+    <div class="card">
+      <h3>Live</h3>
+      <div class="big-num" id="lastLap">--:--.---</div>
+      <div class="stat-row"><span class="stat-label">Position</span><span id="posInfo">-</span></div>
+      <div class="stat-row"><span class="stat-label">Laps</span><span id="lapCount">-</span></div>
+      <div class="stat-row"><span class="stat-label">Best</span><span id="bestLap">-</span></div>
+      <div class="stat-row"><span class="stat-label">Gap ahead</span><span id="gapAhead">-</span></div>
+      <div class="stat-row"><span class="stat-label">Gap behind</span><span id="gapBehind">-</span></div>
+    </div>
+    <div class="card">
+      <h3>Joker Budget</h3>
+      <div class="stat-row"><span class="stat-label">Remaining (of 30)</span><span id="jokersRemaining">30</span></div>
+      <div class="stat-row"><span class="stat-label">Endgame needed</span><span id="egNeeded">0</span></div>
+      <div class="stat-row"><span class="stat-label">Traffic available</span><span id="trAvail">30</span></div>
+      <div class="stat-row"><span class="stat-label">Used this race</span><span id="usedRace">0</span></div>
+      <div class="stat-row">
+        <span class="stat-label">Adjust</span>
+        <span><button class="btn btn-sm btn-gray" id="btnJminus">-1</button> <button class="btn btn-sm btn-gray" id="btnJplus">+1</button></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Endgame prediction -->
+  <div class="card" style="margin-bottom:12px;">
+    <h3>Endgame Prediction</h3>
+    <div class="stat-row"><span class="stat-label">Laps without jokers</span><span id="lapsWithout">-</span></div>
+    <div class="stat-row"><span class="stat-label">Laps with endgame jokers</span><span id="lapsWith">-</span></div>
+    <div class="stat-row"><span class="stat-label">Start endgame at</span><span id="egStart">-</span></div>
+    <div class="stat-row"><span class="stat-label">Median lap</span><span id="medianLap">-</span></div>
+    <div class="stat-row"><span class="stat-label">Joker saving</span><span id="jokerSaving">~5.0s</span></div>
+  </div>
+
+  <!-- Recommendation -->
+  <div class="rec normal" id="recommendation">NORMAL</div>
+
+  <!-- Override -->
+  <div class="override-bar">
+    <button class="btn btn-green btn-sm" id="btnForceJoker">Force JOKER</button>
+    <button class="btn btn-gray btn-sm active" id="btnAuto">Auto</button>
+    <button class="btn btn-red btn-sm" id="btnForceNormal">Force NORMAL</button>
+  </div>
+
+  <!-- Kart swap -->
+  <div style="display:flex;gap:8px;margin:12px 0;align-items:center;">
+    <input id="newKartNumber" type="number" placeholder="New kart #" style="padding:8px;background:#222;color:#fff;border:1px solid #444;border-radius:6px;width:120px;">
+    <button class="btn btn-blue btn-sm" id="btnKartSwap">Kart Swap</button>
+  </div>
+
+  <!-- Lap history -->
+  <div class="card">
+    <h3>Lap History</h3>
+    <table class="lap-table">
+      <thead><tr><th>#</th><th>Time</th><th>Type</th><th>Median</th></tr></thead>
+      <tbody id="lapTableBody"></tbody>
+    </table>
+  </div>
+</div>
+
+<script src="race-engine.js"></script>
+<script>
+const WSS_KC = new URLSearchParams(location.search).get("kc") || "wss://kartcommander.motokaryplzen.cz/wss/screen_track";
+const WSS_API = "wss://PLACEHOLDER.execute-api.eu-central-1.amazonaws.com/prod";
+
+let kcWs = null, apiWs = null;
+let kartNumber = "", sessionId = "", sessionName = "";
+const engine = new RaceEngine();
+let timerInterval = null;
+
+/* --- Session management --- */
+function connectTempWs(cb) {
+  const ws = new WebSocket(`${WSS_API}?role=pit&session=`);
+  ws.onopen = () => cb(ws);
+  ws.onerror = () => {};
+  return ws;
+}
+
+function loadSessions() {
+  connectTempWs(ws => {
+    ws.send(JSON.stringify({ action: "listSessions" }));
+    ws.onmessage = (e) => {
+      const msg = JSON.parse(e.data);
+      if (msg.action === "sessions") {
+        renderSessions(msg.sessions);
+        ws.close();
+      }
+    };
+  });
+}
+
+function renderSessions(sessions) {
+  const el = document.getElementById("sessionList");
+  if (!sessions.length) { el.innerHTML = "<em>No sessions yet</em>"; return; }
+  el.innerHTML = "";
+  for (const s of sessions) {
+    const div = document.createElement("div");
+    div.className = "session-item";
+    div.innerHTML = `<span>${s.sessionName || s.sessionId}</span><span>
+      <button class="btn btn-green btn-sm" data-sid="${s.sessionId}" data-name="${s.sessionName}">Join</button>
+      <button class="btn btn-red btn-sm" data-del="${s.sessionId}">Del</button></span>`;
+    el.appendChild(div);
+  }
+  el.querySelectorAll("[data-sid]").forEach(b => b.onclick = () => {
+    sessionId = b.dataset.sid;
+    sessionName = b.dataset.name;
+    document.getElementById("activeSessionName").textContent = sessionName;
+    document.getElementById("sessionMgmt").style.display = "none";
+    document.getElementById("raceSetup").style.display = "block";
+  });
+  el.querySelectorAll("[data-del]").forEach(b => b.onclick = () => {
+    if (!confirm("Delete session?")) return;
+    connectTempWs(ws => {
+      ws.send(JSON.stringify({ action: "deleteSession", sessionId: b.dataset.del }));
+      ws.onmessage = () => { ws.close(); loadSessions(); };
+    });
+  });
+}
+
+document.getElementById("btnNewSession").onclick = () => {
+  const name = document.getElementById("newSessionName").value.trim();
+  if (!name) return;
+  const sid = name.toLowerCase().replace(/[^a-z0-9]+/g, "-") + "-" + Date.now();
+  connectTempWs(ws => {
+    ws.send(JSON.stringify({ action: "createSession", sessionId: sid, sessionName: name }));
+    ws.onmessage = () => { ws.close(); loadSessions(); };
+  });
+};
+
+document.getElementById("btnBackSession").onclick = () => {
+  document.getElementById("sessionMgmt").style.display = "block";
+  document.getElementById("raceSetup").style.display = "none";
+};
+
+/* --- Connect to race --- */
+document.getElementById("btnConnect").onclick = () => {
+  kartNumber = document.getElementById("kartNumber").value.trim();
+  const raceNum = parseInt(document.getElementById("raceSelect").value);
+  if (!kartNumber) { alert("Enter kart number"); return; }
+
+  document.getElementById("setup").style.display = "none";
+  document.getElementById("dashboard").style.display = "block";
+  document.getElementById("kartInfo").textContent = "K" + kartNumber;
+  document.getElementById("raceNum").textContent = raceNum;
+
+  // Connect to API first to load previous race state (joker counts)
+  connectAPI(() => {
+    // After state loaded, start the new race (preserves jokersUsedPerRace)
+    engine.startRace(raceNum, kartNumber, sessionId, sessionName);
+    sendState(); // persist new race config
+    updateStrategy();
+    renderLapHistory();
+  });
+  connectKC();
+  startTimer();
+};
+
+/* --- KartCommander WS --- */
+function connectKC() {
+  const dot = document.getElementById("kcDot");
+  function open() {
+    dot.className = "status-dot connecting";
+    kcWs = new WebSocket(WSS_KC);
+    kcWs.onopen = () => { kcWs.send(JSON.stringify({ track_id: 1, screen_id: 3 })); dot.className = "status-dot connected"; };
+    kcWs.onmessage = (e) => {
+      try {
+        const msg = JSON.parse(e.data);
+        if (!msg.results) return;
+        const { drivers, myDriver, newLap } = engine.processMessage(msg);
+        updateLive(drivers, myDriver);
+        if (newLap && apiWs && apiWs.readyState === 1) {
+          apiWs.send(JSON.stringify({ action: "recordLap", sessionId, lap: newLap }));
+          sendState(); // persist joker counts after each lap (may have changed via auto-detection)
+        }
+        updateStrategy();
+        renderLapHistory();
+      } catch { /* ignore */ }
+    };
+    kcWs.onclose = () => { dot.className = "status-dot disconnected"; setTimeout(open, 3000); };
+    kcWs.onerror = () => kcWs.close();
+  }
+  open();
+}
+
+/* --- API Gateway WS --- */
+function connectAPI(onStateLoaded) {
+  const dot = document.getElementById("apiDot");
+  let initialLoad = true;
+  function open() {
+    dot.className = "status-dot connecting";
+    initialLoad = true;
+    apiWs = new WebSocket(`${WSS_API}?role=pit&session=${encodeURIComponent(sessionId)}`);
+    apiWs.onopen = () => {
+      dot.className = "status-dot connected";
+      apiWs.send(JSON.stringify({ action: "getState", sessionId, currentRace: engine.state.currentRace }));
+    };
+    apiWs.onmessage = (e) => {
+      try {
+        const msg = JSON.parse(e.data);
+        if (msg.action === "state" && msg.state && msg.state.sessionId && initialLoad) {
+          initialLoad = false;
+          engine.loadState(msg.state, msg.laps);
+          updateStrategy();
+          renderLapHistory();
+          if (onStateLoaded) { onStateLoaded(); onStateLoaded = null; }
+        }
+      } catch { /* ignore */ }
+    };
+    apiWs.onclose = () => { dot.className = "status-dot disconnected"; setTimeout(open, 3000); };
+    apiWs.onerror = () => apiWs.close();
+  }
+  open();
+  // If no state comes back within 2s (new session), proceed anyway
+  setTimeout(() => { if (onStateLoaded) { onStateLoaded(); onStateLoaded = null; } }, 2000);
+}
+
+function sendState() {
+  if (apiWs && apiWs.readyState === 1) {
+    apiWs.send(JSON.stringify({ action: "updateState", sessionId, state: engine.state }));
+  }
+}
+
+/* --- Live display --- */
+function updateLive(drivers, myDriver) {
+  if (!myDriver) return;
+  document.getElementById("lastLap").textContent = myDriver.last || "--:--.---";
+  document.getElementById("posInfo").textContent = myDriver.pos;
+  document.getElementById("lapCount").textContent = engine.getTotalLaps();
+  document.getElementById("bestLap").textContent = myDriver.best || "-";
+
+  // Gap ahead/behind from crossing times
+  const gapAhead = engine.getGapAhead();
+  const gapBehind = engine.getGapBehind();
+  document.getElementById("gapAhead").textContent = gapAhead ? (gapAhead.gapMs / 1000).toFixed(1) + "s (K" + gapAhead.kart + ")" : "-";
+  document.getElementById("gapBehind").textContent = gapBehind ? (gapBehind.gapMs / 1000).toFixed(1) + "s (K" + gapBehind.kart + ")" : "-";
+}
+
+/* --- Strategy display --- */
+function updateStrategy() {
+  const hasRaceData = !!engine.state.raceStartedAt;
+
+  const budget = engine.getJokerBudget();
+  document.getElementById("jokersRemaining").textContent = budget.totalRemaining;
+  document.getElementById("egNeeded").textContent = hasRaceData ? budget.endgameNeeded : "-";
+  document.getElementById("trAvail").textContent = hasRaceData ? budget.trafficAvailable : "-";
+  document.getElementById("usedRace").textContent = budget.usedThisRace;
+
+  if (hasRaceData) {
+    const eg = engine.calcEndgame();
+    document.getElementById("lapsWithout").textContent = eg.lapsWithout;
+    document.getElementById("lapsWith").textContent = eg.lapsWith;
+    document.getElementById("egStart").textContent = eg.needed > 0 ? msToTime(eg.startTimeMs) : "N/A";
+    document.getElementById("medianLap").textContent = msToTime(engine.getMedianLapMs());
+    document.getElementById("jokerSaving").textContent = (engine.getJokerSavingMs() / 1000).toFixed(1) + "s";
+  } else {
+    document.getElementById("lapsWithout").textContent = "-";
+    document.getElementById("lapsWith").textContent = "-";
+    document.getElementById("egStart").textContent = "-";
+    document.getElementById("medianLap").textContent = "-";
+    document.getElementById("jokerSaving").textContent = "~5.0s";
+  }
+
+  // Recommendation
+  const prevTakeJoker = engine.state.jokerInstruction.takeJoker;
+  const instr = engine.updateJokerInstruction(engine._currentDrivers?.find(d => engine.state.kartNumbers.includes(d.kart)));
+  const recEl = document.getElementById("recommendation");
+  if (instr.takeJoker) {
+    recEl.className = "rec joker";
+    recEl.textContent = `JOKER (${instr.reason})` + (instr.sequenceTotal > 1 ? ` ${instr.sequenceCurrent}/${instr.sequenceTotal}` : "");
+  } else {
+    recEl.className = "rec normal";
+    recEl.textContent = "NORMAL";
+  }
+  // Push to driver when instruction changes
+  if (instr.takeJoker !== prevTakeJoker) sendState();
+}
+
+/* --- Timer --- */
+function startTimer() {
+  if (timerInterval) clearInterval(timerInterval);
+  timerInterval = setInterval(() => {
+    if (!engine.state.raceStartedAt) { document.getElementById("raceTimer").textContent = "Waiting for race..."; return; }
+    const el = raceElapsedMs(engine.state.raceStartedAt);
+    const rem = Math.max(0, RACE_DURATION_MS - el);
+    if (rem <= 0) {
+      document.getElementById("raceTimer").textContent = "Race finished";
+      return;
+    }
+    document.getElementById("raceTimer").textContent = `${msToTime(el)} / -${msToTime(rem)}`;
+    // Periodically recalculate recommendation so endgame triggers at the right moment
+    updateStrategy();
+  }, 500);
+}
+
+/* --- Lap history --- */
+function renderLapHistory() {
+  const tbody = document.getElementById("lapTableBody");
+  const laps = engine.state.lapHistory;
+  // Sort by lapNumber numerically (DynamoDB may return strings or unsorted)
+  laps.sort((a, b) => Number(a.lapNumber) - Number(b.lapNumber));
+  tbody.innerHTML = "";
+  for (let i = laps.length - 1; i >= 0; i--) {
+    const l = laps[i];
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td>${l.lapNumber}</td><td>${msToTime(l.timeMs)}</td>
+      <td class="type-${l.type}" data-idx="${i}">${l.type}</td><td>${msToTime(engine.getMedianLapMs())}</td>`;
+    tbody.appendChild(tr);
+  }
+  // Click to reclassify
+  tbody.querySelectorAll("[data-idx]").forEach(td => {
+    td.onclick = () => {
+      const idx = parseInt(td.dataset.idx);
+      const types = ["normal", "joker", "swap", "double", "first"];
+      const cur = engine.state.lapHistory[idx].type;
+      const next = types[(types.indexOf(cur) + 1) % types.length];
+      engine.reclassifyLap(idx, next);
+      renderLapHistory();
+      updateStrategy();
+    };
+  });
+}
+
+/* --- Override buttons --- */
+function setOverride(mode) {
+  engine.state.overrideMode = mode;
+  document.querySelectorAll(".override-bar .btn").forEach(b => b.classList.remove("active"));
+  document.getElementById(mode === "forceJoker" ? "btnForceJoker" : mode === "forceNormal" ? "btnForceNormal" : "btnAuto").classList.add("active");
+  updateStrategy();
+  sendState();
+}
+document.getElementById("btnForceJoker").onclick = () => setOverride("forceJoker");
+document.getElementById("btnForceNormal").onclick = () => setOverride("forceNormal");
+document.getElementById("btnAuto").onclick = () => setOverride("auto");
+
+/* --- Joker adjust --- */
+document.getElementById("btnJplus").onclick = () => { engine.adjustJokerCount(1); updateStrategy(); sendState(); };
+document.getElementById("btnJminus").onclick = () => { engine.adjustJokerCount(-1); updateStrategy(); sendState(); };
+
+/* --- Kart swap --- */
+document.getElementById("btnKartSwap").onclick = () => {
+  const nk = document.getElementById("newKartNumber").value.trim();
+  if (!nk) return;
+  engine.addKart(nk);
+  document.getElementById("kartInfo").textContent = "K" + engine.state.kartNumbers.join("+");
+  document.getElementById("newKartNumber").value = "";
+  sendState();
+};
+
+loadSessions();
+</script>
+</body>
+</html>

@@ -1,0 +1,7 @@
+{
+  "devDependencies": {
+    "@playwright/test": "^1.59.1",
+    "jsdom": "^24.1.3",
+    "ws": "^8.20.0"
+  }
+}

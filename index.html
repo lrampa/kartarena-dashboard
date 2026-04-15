@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#000000">
+<title>Kart Dashboard</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, system-ui, sans-serif;
+    background: #000; color: #fff;
+    height: 100dvh; overflow: hidden;
+    display: flex; flex-direction: column;
+    -webkit-text-size-adjust: 100%;
+    padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom) 0;
+  }
+  #setup {
+    padding: 20px;
+    display: flex; flex-direction: column; gap: 16px;
+    max-width: 400px; margin: auto;
+  }
+  #setup h1 { font-size: 1.4em; text-align: center; }
+  #setup label { color: #aaa; font-size: 0.9em; }
+  #setup input, #setup select {
+    width: 100%; padding: 12px; font-size: 1.1em;
+    background: #222; color: #fff; border: 1px solid #444; border-radius: 8px;
+  }
+  #setup button {
+    padding: 14px; font-size: 1.1em; font-weight: 700;
+    background: #2a2; color: #fff; border: none; border-radius: 8px;
+    cursor: pointer;
+  }
+  #setup button:disabled { background: #444; color: #888; }
+  #dashboard { display: none; flex: 1; flex-direction: column; position: relative; }
+  .main-area { flex: 1; display: flex; align-items: center; justify-content: center; position: relative; }
+  .lap-time {
+    font-size: min(28vw, 22vh); font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.02em;
+    color: #fff;
+    transition: color 0.3s;
+  }
+  .lap-time.improved { color: #0f0; }
+  .lap-time.slower { color: #f44; }
+
+  /* Joker indicator */
+  .joker-dot {
+    width: min(15vw, 12vh); height: min(15vw, 12vh);
+    border-radius: 50%;
+    background: #0f0;
+    position: absolute; top: 8%; left: 50%;
+    transform: translateX(-50%);
+    display: none;
+  }
+  .joker-dot.active { display: block; animation: pulse 0.6s ease-in-out 3; }
+  .joker-seq {
+    position: absolute; top: 8%; left: 50%;
+    transform: translate(calc(-50% + min(10vw, 8vh)), 0);
+    font-size: min(5vw, 4vh); color: #0f0;
+    display: none;
+  }
+  .joker-seq.active { display: block; }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.3; } }
+
+  /* Joker counters — left 1/4 */
+  .joker-counters {
+    position: absolute; left: 15%; top: 50%;
+    transform: translateY(-50%);
+    display: flex; flex-direction: column; gap: 8px;
+    font-size: min(28vw, 22vh);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: #666;
+    text-align: center;
+  }
+  .joker-counters .eg { color: #554400; }
+  .joker-counters .tr { color: #1a3a55; }
+
+  .info-bar {
+    display: flex; justify-content: center; align-items: center;
+    gap: 16px;
+    padding: 8px 16px;
+    font-size: min(10vw, 7vh);
+    color: #aaa;
+    border-top: 1px solid #222;
+    flex-shrink: 0;
+  }
+  .info-bar .pos { font-weight: 700; color: #fff; }
+  .info-bar .best { color: #a0a; }
+  .info-bar .laps { color: #888; }
+  .status-dot {
+    width: 10px; height: 10px; border-radius: 50%;
+    display: inline-block; margin-right: 6px;
+  }
+  .status-dot.connected { background: #0f0; }
+  .status-dot.disconnected { background: #f00; }
+  .status-dot.connecting { background: #fa0; }
+</style>
+</head>
+<body>
+
+<div id="setup">
+  <h1>🏁 Kart Dashboard</h1>
+  <div>
+    <label>Session</label>
+    <select id="sessionSelect"><option value="">Loading...</option></select>
+  </div>
+  <div>
+    <label>Your kart number</label>
+    <input id="kartNumber" type="number" placeholder="e.g. 5" inputmode="numeric">
+  </div>
+  <button id="btnStart">Start</button>
+</div>
+
+<div id="dashboard">
+  <div class="main-area">
+    <div class="joker-dot" id="jokerDot"></div>
+    <div class="joker-seq" id="jokerSeq"></div>
+    <div class="joker-counters">
+      <div class="eg" id="egCount">0</div>
+      <div class="tr" id="trCount">0</div>
+    </div>
+    <div class="lap-time" id="lapTime">--:--.---</div>
+  </div>
+  <div class="info-bar">
+    <span><span class="status-dot connecting" id="statusDot"></span><span id="statusText">Connecting</span></span>
+    <span class="pos" id="kartInfo">K-</span>
+    <span class="pos" id="posInfo">P-</span>
+    <span class="best" id="bestInfo">Best: --</span>
+    <span class="laps" id="lapCount">Lap -</span>
+  </div>
+</div>
+
+<script src="race-engine.js"></script>
+<script>
+const WSS_KC = new URLSearchParams(location.search).get("kc") || "wss://kartcommander.motokaryplzen.cz/wss/screen_track";
+const WSS_API = "wss://PLACEHOLDER.execute-api.eu-central-1.amazonaws.com/prod";
+
+let kcWs = null, apiWs = null;
+let kartNumber = "";
+let sessionId = "";
+let prevLap = null;
+let wakeLock = null;
+let colorTimeout = null;
+const engine = new RaceEngine();
+
+/* --- Wake Lock --- */
+async function requestWakeLock() {
+  try {
+    if ("wakeLock" in navigator) {
+      wakeLock = await navigator.wakeLock.request("screen");
+      wakeLock.addEventListener("release", () => { wakeLock = null; });
+    }
+  } catch { /* ignore */ }
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && !wakeLock) requestWakeLock();
+});
+
+/* --- UI updates --- */
+function updateDashboard(myDriver) {
+  if (!myDriver) return;
+  const lapEl = document.getElementById("lapTime");
+  const lastLap = myDriver.last || "--:--.---";
+  lapEl.textContent = lastLap;
+
+  if (prevLap !== null && lastLap !== prevLap) {
+    const curMs = timeToMs(lastLap);
+    const prevMs = timeToMs(prevLap);
+    if (curMs !== null && prevMs !== null) {
+      lapEl.classList.remove("improved", "slower");
+      lapEl.classList.add(curMs <= prevMs ? "improved" : "slower");
+      clearTimeout(colorTimeout);
+      colorTimeout = setTimeout(() => lapEl.classList.remove("improved", "slower"), 5000);
+    }
+  }
+  prevLap = lastLap;
+
+  document.getElementById("posInfo").textContent = "P" + myDriver.pos;
+  document.getElementById("bestInfo").textContent = "Best: " + (myDriver.best || "--");
+  document.getElementById("lapCount").textContent = "Lap " + (myDriver.laps || "-");
+}
+
+function updateJokerUI(instr) {
+  const dot = document.getElementById("jokerDot");
+  const seq = document.getElementById("jokerSeq");
+  if (instr.takeJoker) {
+    dot.classList.add("active");
+    if (instr.sequenceTotal > 1) {
+      seq.textContent = `${instr.sequenceCurrent}/${instr.sequenceTotal}`;
+      seq.classList.add("active");
+    } else {
+      seq.classList.remove("active");
+    }
+  } else {
+    dot.classList.remove("active");
+    seq.classList.remove("active");
+  }
+}
+
+function updateCounters() {
+  const budget = engine.getJokerBudget();
+  document.getElementById("egCount").textContent = budget.endgameNeeded;
+  document.getElementById("trCount").textContent = budget.trafficAvailable;
+}
+
+/* --- KartCommander WebSocket --- */
+function connectKC() {
+  const dot = document.getElementById("statusDot");
+  const txt = document.getElementById("statusText");
+  function setStatus(s) { dot.className = "status-dot " + s; txt.textContent = s.charAt(0).toUpperCase() + s.slice(1); }
+
+  function open() {
+    setStatus("connecting");
+    kcWs = new WebSocket(WSS_KC);
+    kcWs.onopen = () => { kcWs.send(JSON.stringify({ track_id: 1, screen_id: 3 })); setStatus("connected"); };
+    kcWs.onmessage = (e) => {
+      try {
+        const msg = JSON.parse(e.data);
+        if (!msg.results) return;
+        const { myDriver, newLap } = engine.processMessage(msg);
+        if (myDriver) updateDashboard(myDriver);
+        if (newLap && apiWs && apiWs.readyState === 1) {
+          apiWs.send(JSON.stringify({ action: "recordLap", sessionId, lap: newLap }));
+        }
+        updateCounters();
+      } catch { /* ignore */ }
+    };
+    kcWs.onclose = () => { setStatus("disconnected"); setTimeout(open, 3000); };
+    kcWs.onerror = () => kcWs.close();
+  }
+  open();
+}
+
+/* --- API Gateway WebSocket --- */
+function connectAPI() {
+  function open() {
+    apiWs = new WebSocket(`${WSS_API}?role=driver&session=${encodeURIComponent(sessionId)}`);
+    apiWs.onmessage = (e) => {
+      try {
+        const msg = JSON.parse(e.data);
+        if (msg.action === "state" && msg.state) {
+          if (msg.state.jokerInstruction) updateJokerUI(msg.state.jokerInstruction);
+          if (msg.state.jokersUsedPerRace) engine.state.jokersUsedPerRace = msg.state.jokersUsedPerRace;
+          if (msg.state.jokerAdjustPerRace) engine.state.jokerAdjustPerRace = msg.state.jokerAdjustPerRace;
+          updateCounters();
+        }
+      } catch { /* ignore */ }
+    };
+    apiWs.onclose = () => setTimeout(open, 3000);
+    apiWs.onerror = () => apiWs.close();
+  }
+  open();
+}
+
+/* --- Load sessions for setup --- */
+function loadSessions() {
+  const tmpWs = new WebSocket(`${WSS_API}?role=driver&session=`);
+  tmpWs.onopen = () => tmpWs.send(JSON.stringify({ action: "listSessions" }));
+  tmpWs.onmessage = (e) => {
+    try {
+      const msg = JSON.parse(e.data);
+      if (msg.action === "sessions") {
+        const sel = document.getElementById("sessionSelect");
+        sel.innerHTML = "";
+        if (!msg.sessions.length) {
+          sel.innerHTML = '<option value="">No sessions</option>';
+        } else {
+          for (const s of msg.sessions) {
+            const opt = document.createElement("option");
+            opt.value = s.sessionId;
+            opt.textContent = s.sessionName || s.sessionId;
+            sel.appendChild(opt);
+          }
+        }
+        tmpWs.close();
+      }
+    } catch { /* ignore */ }
+  };
+  tmpWs.onerror = () => {};
+}
+
+/* --- Setup --- */
+document.getElementById("btnStart").addEventListener("click", () => {
+  kartNumber = document.getElementById("kartNumber").value.trim();
+  sessionId = document.getElementById("sessionSelect").value;
+  if (!kartNumber) { alert("Enter kart number"); return; }
+  if (!sessionId) { alert("Select a session"); return; }
+
+  document.getElementById("setup").style.display = "none";
+  document.getElementById("dashboard").style.display = "flex";
+  document.getElementById("kartInfo").textContent = "K" + kartNumber;
+
+  engine.state.kartNumbers = [kartNumber];
+  engine.state.sessionId = sessionId;
+
+  connectKC();
+  connectAPI();
+  requestWakeLock();
+});
+
+document.getElementById("kartNumber").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") document.getElementById("btnStart").click();
+});
+
+loadSessions();
+</script>
+</body>
+</html>
